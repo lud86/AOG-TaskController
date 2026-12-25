@@ -454,7 +454,7 @@ static std::shared_ptr<isobus::CANHardwarePlugin> prepare_application(const std:
 		std::cout << arg.c_str() << " ";
 	}
 	std::cout << std::endl;
-	std::cout << "AOG-TC version: v" << std::string(git::Describe()) + (git::AnyUncommittedChanges() ? "-dirty" : "") << std::endl;
+	std::cout << "AOG-TC version: " << PROJECT_VERSION << " - v" << std::string(git::Describe()) + (git::AnyUncommittedChanges() ? "-dirty" : "") << std::endl;
 
 	if (!argumentsProcessed)
 	{

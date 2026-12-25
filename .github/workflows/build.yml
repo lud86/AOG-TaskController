@@ -18,12 +18,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0
+      - name: Get the official release tags (version number)
+        shell: bash
+        run: git fetch --no-recurse-submodules https://github.com/AgOpenGPS-Official/AOG-TaskController.git 'refs/tags/v*:refs/tags/v*' || true
       - name: Install NSIS
         run: choco install nsis -y
       - name: Compile
         run: |
           mkdir build
-          cmake -S . -B build -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DAOG_TC_VALIDATE_IOP=OFF -Wno-dev
+          cmake -S . -B build -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DAOG_TC_VALIDATE_IOP=OFF -DAOG_TC_VERSION_SUFFIX=isobridge -Wno-dev
           cmake --build build --config Release --target package
       - name: 'Upload Windows Installer'
         uses: actions/upload-artifact@v4
@@ -47,13 +51,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0
+      - name: Get the official release tags (version number)
+        shell: bash
+        run: git fetch --no-recurse-submodules https://github.com/AgOpenGPS-Official/AOG-TaskController.git 'refs/tags/v*:refs/tags/v*' || true
       - name: Install build deps
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build
       - name: Configure (CMake)
-        run: cmake -S . -B build -G Ninja -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DAOG_TC_VALIDATE_IOP=OFF -DCMAKE_BUILD_TYPE=Release -Wno-dev
+        run: cmake -S . -B build -G Ninja -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DAOG_TC_VALIDATE_IOP=OFF -DAOG_TC_VERSION_SUFFIX=isobridge -DCMAKE_BUILD_TYPE=Release -Wno-dev
       - name: Build
         run: cmake --build build --config Release
       - name: Stage tarball

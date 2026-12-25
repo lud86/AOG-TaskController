@@ -377,7 +377,7 @@ bool Application::setup_control_functions()
 
 	auto tcAddressClaimedTime = isobus::SystemTiming::get_timestamp_ms();
 	log("Init") << "TC claimed address " << static_cast<int>(tcCF->get_address()) << std::endl;
-	add_event({ "", "Task controller started", "Version " + std::string(git_Describe()) + " · address " + std::to_string(tcCF->get_address()), UiColour::Grey });
+	add_event({ "", "Task controller started", "Version " + std::string(PROJECT_VERSION) + " · address " + std::to_string(tcCF->get_address()), UiColour::Grey });
 
 	auto tcClaimElapsedMs = isobus::SystemTiming::get_time_elapsed_ms(tcAddressClaimedTime);
 	if (tcClaimElapsedMs < MINIMUM_ADDRESS_CLAIM_DELAY_MS)

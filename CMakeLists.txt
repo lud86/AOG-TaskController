@@ -29,6 +29,36 @@ if(GIT_FOUND)
     endif()
     message(
       STATUS "Building from git tag: ${GIT_TAG}, version: ${PROJECT_VERSION}")
+  else()
+    # Not a release: take the number of the last release this commit contains,
+    # followed by an optional suffix and the commit, e.g. 1.10.0-isobridge-abc1234
+    set(AOG_TC_VERSION_SUFFIX
+        ""
+        CACHE STRING "Text added after the version number of non-release builds")
+    execute_process(
+      COMMAND ${GIT_EXECUTABLE} describe --tags --abbrev=0 --match
+              "v[0-9]*.[0-9]*.[0-9]*" HEAD
+      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+      OUTPUT_VARIABLE GIT_LAST_TAG
+      ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(
+      COMMAND ${GIT_EXECUTABLE} rev-parse --short=7 HEAD
+      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+      OUTPUT_VARIABLE GIT_COMMIT
+      ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(GIT_LAST_TAG MATCHES "^v([0-9]+)\\.([0-9]+)\\.([0-9]+)(-beta\\.[0-9]+)?$")
+      set(PROJECT_VERSION_MAJOR ${CMAKE_MATCH_1})
+      set(PROJECT_VERSION_MINOR ${CMAKE_MATCH_2})
+      set(PROJECT_VERSION_PATCH ${CMAKE_MATCH_3})
+      set(PROJECT_VERSION
+          "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}${CMAKE_MATCH_4}"
+      )
+      if(AOG_TC_VERSION_SUFFIX)
+        string(APPEND PROJECT_VERSION "-${AOG_TC_VERSION_SUFFIX}")
+      endif()
+      string(APPEND PROJECT_VERSION "-${GIT_COMMIT}")
+    endif()
+    message(STATUS "Not a release build, version: ${PROJECT_VERSION}")
   endif()
 endif()
 
