@@ -709,7 +709,7 @@ bool Application::update()
 		{
 			send_hardware_message("TC address conflict: preferred address in use", 20, HW_MSG_ALERT);
 		}
-		else if (tcAddressConflictActive)
+		else if (!conflictActive && tcAddressConflictActive)
 		{
 			send_hardware_message("TC address conflict resolved", 5, HW_MSG_INFO);
 		}
