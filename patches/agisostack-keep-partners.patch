@@ -1,0 +1,19 @@
+diff --git a/isobus/src/can_network_manager.cpp b/isobus/src/can_network_manager.cpp
+index e680c9c..fd2bd2e 100644
+--- a/isobus/src/can_network_manager.cpp
++++ b/isobus/src/can_network_manager.cpp
+@@ -1127,6 +1127,14 @@ namespace isobus
+ 					}
+ 
+ 					auto controlFunction = tableEntry;
++					// AOG-TaskController patch: never drop a partner (VT, TC...) only because it missed one
++					// address-claim roll-call. A CNH IntelliView VT is not always credited in time, and
++					// dropping the VT right after it was found breaks the VT connection until somebody
++					// claims an address again.
++					if (ControlFunction::Type::Partnered == controlFunction->get_type())
++					{
++						continue;
++					}
+ 					if (ControlFunction::Type::Internal != controlFunction->get_type())
+ 					{
+ 						inactiveControlFunctions.push_back(controlFunction);
