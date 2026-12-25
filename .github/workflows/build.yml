@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - develop
+      - fix/tc-alerte-isobridge
   pull_request:
     types: [opened, synchronize, reopened]
 
