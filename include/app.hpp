@@ -49,7 +49,7 @@ static constexpr std::uint8_t PREFERRED_TC_ADDRESS = isobus::preferred_addresses
 class Application
 {
 public:
-	explicit Application(std::shared_ptr<isobus::CANHardwarePlugin> canDriver);
+	explicit Application(std::shared_ptr<isobus::CANHardwarePlugin> canDriver, bool tcAutoMode = false, std::uint8_t tcFunctionInstance = 0);
 
 	bool initialize();
 	bool update();
@@ -153,6 +153,8 @@ private:
 	std::shared_ptr<UdpConnections> udpConnections = std::make_shared<UdpConnections>(settings, ioContext);
 
 	std::shared_ptr<isobus::CANHardwarePlugin> canDriver;
+	bool tcAutoMode = false; ///< Choose the first free TC Function Instance on the bus
+	std::uint8_t tcFunctionInstance = 0; ///< TC Function Instance in manual mode (0 = TC #1)
 	std::shared_ptr<MyTCServer> tcServer;
 	std::shared_ptr<isobus::InternalControlFunction> tcCF = nullptr;
 	std::shared_ptr<isobus::InternalControlFunction> tecuCF = nullptr;

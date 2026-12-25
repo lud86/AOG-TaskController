@@ -291,7 +291,50 @@ bool Application::setup_control_functions()
 	ourNAME.set_device_class(0);
 	ourNAME.set_identity_number(20);
 	ourNAME.set_ecu_instance(0);
-	ourNAME.set_function_instance(0); // TC #1. If you want to change the TC number, change this.
+	// TC number: chosen by AgIO (--tc_function_instance), or the first free one on the bus (--tc_number_mode=auto)
+	std::uint8_t selectedFunctionInstance = tcFunctionInstance;
+	if (tcAutoMode)
+	{
+		std::array<bool, 8> usedInstances{};
+		for (const auto &cf : isobus::CANNetworkManager::CANNetwork.get_control_functions(false))
+		{
+			if ((nullptr == cf) || (!cf->get_address_valid()))
+			{
+				continue;
+			}
+			const auto name = cf->get_NAME();
+			if (name.get_function_code() == static_cast<std::uint8_t>(isobus::NAME::Function::TaskController))
+			{
+				const auto instance = name.get_function_instance();
+				if (instance < usedInstances.size())
+				{
+					usedInstances[instance] = true;
+					log("TC Discovery") << "Existing Task Controller: address " << static_cast<int>(cf->get_address())
+					                    << ", Function Instance " << static_cast<int>(instance) << std::endl;
+				}
+			}
+		}
+		selectedFunctionInstance = 0xFF;
+		for (std::uint8_t i = 0; i < usedInstances.size(); ++i)
+		{
+			if (!usedInstances[i])
+			{
+				selectedFunctionInstance = i;
+				break;
+			}
+		}
+		if (0xFF == selectedFunctionInstance)
+		{
+			log("TC Config") << "No free TC Function Instance available (0-7)." << std::endl;
+			return false;
+		}
+		log("TC Config") << "AUTO selected Function Instance " << static_cast<int>(selectedFunctionInstance) << std::endl;
+	}
+	else
+	{
+		log("TC Config") << "MANUAL Function Instance " << static_cast<int>(selectedFunctionInstance) << std::endl;
+	}
+	ourNAME.set_function_instance(selectedFunctionInstance);
 	ourNAME.set_device_class_instance(0);
 	ourNAME.set_manufacturer_code(1407);
 
@@ -302,6 +345,7 @@ bool Application::setup_control_functions()
 	tecuNAME.set_function_code(static_cast<std::uint8_t>(isobus::NAME::Function::TractorECU));
 	tecuNAME.set_arbitrary_address_capable(false); // TECU address is fixed
 	tecuNAME.set_ecu_instance(0);
+	tecuNAME.set_function_instance(0); // Keep the TECU NAME independent from the selected TC instance
 
 	log("Init") << "Creating Task Controller control function..." << std::endl;
 	tcCF = isobus::CANNetworkManager::CANNetwork.create_internal_control_function(tcNAME, 0, isobus::preferred_addresses::IndustryGroup2::TaskController_MappingComputer); // The preferred address for a TC is defined in ISO 11783
