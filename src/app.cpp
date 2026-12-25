@@ -702,11 +702,14 @@ bool Application::update()
 	if (isobus::SystemTiming::time_expired_ms(lastConflictCheck, 15000))
 	{
 		const bool conflictActive = check_tc_address_conflict(tcCF);
-		if (conflictActive)
+		// Only alert when the conflict first appears. A tractor TC (e.g. CNH IntelliView, even without
+		// a TC licence) can hold the preferred address permanently; we then run fine on our fallback
+		// address and re-sending the alert every 15 s only floods the AgIO screen.
+		if (conflictActive && !tcAddressConflictActive)
 		{
 			send_hardware_message("TC address conflict: preferred address in use", 20, HW_MSG_ALERT);
 		}
-		else if (tcAddressConflictActive)
+		else if (!conflictActive && tcAddressConflictActive)
 		{
 			send_hardware_message("TC address conflict resolved", 5, HW_MSG_INFO);
 		}
