@@ -63,6 +63,10 @@ FetchContent_Declare(
   isobus
   GIT_REPOSITORY https://github.com/Open-Agriculture/AgIsoStack-plus-plus.git
   GIT_TAG 1d081d9a9df61e256015efda3683d15c8fa3d580
+  # Keep partnered VT/TC when they miss one address-claim roll-call (CNH IntelliView)
+  PATCH_COMMAND git apply --ignore-whitespace
+                ${CMAKE_CURRENT_SOURCE_DIR}/patches/agisostack-keep-partners.patch
+  UPDATE_DISCONNECTED TRUE
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(isobus)
 
