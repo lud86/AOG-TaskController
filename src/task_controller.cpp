@@ -1220,6 +1220,10 @@ static bool is_geometry_ddi(std::uint16_t ddi)
 		case isobus::DataDescriptionIndex::DeviceElementOffsetY:
 		case isobus::DataDescriptionIndex::DeviceElementOffsetZ:
 		case isobus::DataDescriptionIndex::ConnectorType:
+		// A spreader's pattern: how deep it is, and its opening and closing times, change with the fertiliser
+		case isobus::DataDescriptionIndex::ActualWorkingLength:
+		case isobus::DataDescriptionIndex::SCSetpointTurnOnTime:
+		case isobus::DataDescriptionIndex::SCSetpointTurnOffTime:
 			return true;
 		default:
 			return false;
@@ -1282,7 +1286,7 @@ void MyTCServer::request_geometry_values(std::shared_ptr<isobus::ControlFunction
 	}
 	if (!asked.empty())
 	{
-		log("Geometry") << "Client " << static_cast<int>(client->get_address()) << ": asking for " << asked.size() << " geometry values (DDI 67-70, 134-136, 157) one at a time, "
+		log("Geometry") << "Client " << static_cast<int>(client->get_address()) << ": asking for " << asked.size() << " geometry values (DDI 67-70, 134-136, 157, 205, 206, 226) one at a time, "
 		                << changeThresholds.size() << " of them on change" << std::endl;
 	}
 	send_geometry_values(client, state);
