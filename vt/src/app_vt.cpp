@@ -302,7 +302,9 @@ void Application::setup_vt_client()
 	log("VT") << "Loaded embedded object pool (" << vtObjectPool.size() << " bytes)" << std::endl;
 
 	const isobus::NAMEFilter filterVirtualTerminal(isobus::NAME::NAMEParameters::FunctionCode, static_cast<std::uint8_t>(isobus::NAME::Function::VirtualTerminal));
-	const auto partnerVT = isobus::CANNetworkManager::CANNetwork.create_partnered_control_function(0, { filterVirtualTerminal });
+	// Only a terminal on the PC (AgOpenGPS, AgISOVirtualTerminal): a Müller console refuses our pool, and shows its implement's
+	const isobus::NAMEFilter filterOpenAgriculture(isobus::NAME::NAMEParameters::ManufacturerCode, 1407);
+	const auto partnerVT = isobus::CANNetworkManager::CANNetwork.create_partnered_control_function(0, { filterVirtualTerminal, filterOpenAgriculture });
 
 	vtClient = std::make_shared<isobus::VirtualTerminalClient>(partnerVT, tcCF);
 	vtCommands = std::make_unique<VtCommandCache>(vtClient, WorkingSet);
@@ -336,7 +338,7 @@ void Application::setup_vt_client()
 		}
 	});
 
-	log("VT") << "VT client created; waiting for a VT server on the bus." << std::endl;
+	log("VT") << "VT client created; waiting for AgOpenGPS's VT (or AgISOVirtualTerminal) on the bus." << std::endl;
 }
 
 void Application::queue_vt_soft_key(const isobus::VirtualTerminalClient::VTKeyEvent &event)

@@ -282,6 +282,20 @@ bool Application::setup_can_hardware()
 	return true;
 }
 
+std::shared_ptr<isobus::ControlFunction> Application::find_other_tecu()
+{
+	for (const auto &cf : isobus::CANNetworkManager::CANNetwork.get_control_functions(false))
+	{
+		if ((nullptr != cf) && cf->get_address_valid() && (isobus::ControlFunction::Type::Internal != cf->get_type()) &&
+		    ((isobus::preferred_addresses::IndustryGroup2::TractorECU == cf->get_address()) ||
+		     (static_cast<std::uint8_t>(isobus::NAME::Function::TractorECU) == cf->get_NAME().get_function_code())))
+		{
+			return cf;
+		}
+	}
+	return nullptr;
+}
+
 bool Application::setup_control_functions()
 {
 	enumerate_bus_control_functions("Before creating internal control functions");
@@ -348,6 +362,8 @@ bool Application::setup_control_functions()
 	tecuNAME.set_arbitrary_address_capable(false); // TECU address is fixed
 	tecuNAME.set_ecu_instance(0);
 	tecuNAME.set_function_instance(0); // Keep the TECU NAME independent from the selected TC instance
+	// The highest NAME loses address contention: a TECU that starts after ours takes address 240 from us, never the other way round
+	tecuNAME.set_device_class_instance(15);
 
 	log("Init") << "Creating Task Controller control function..." << std::endl;
 	tcCF = isobus::CANNetworkManager::CANNetwork.create_internal_control_function(tcNAME, 0, isobus::preferred_addresses::IndustryGroup2::TaskController_MappingComputer); // The preferred address for a TC is defined in ISO 11783
@@ -388,8 +404,15 @@ bool Application::setup_control_functions()
 	}
 
 	// TODO: Should we wait between this and TC?
-	// TODO: If there's already a TECU on the bus we should not create ours
-	if (tcCF && settings->is_tecu_enabled())
+	// A TECU already on the bus (the tractor's or a terminal's) keeps its address and its role: ours stays off
+	const auto otherTecu = settings->is_tecu_enabled() ? find_other_tecu() : nullptr;
+	if (otherTecu)
+	{
+		log("Init") << "Address " << static_cast<int>(otherTecu->get_address()) << " is held by another Tractor ECU (or a device at the TECU's address), NAME "
+		            << otherTecu->get_NAME().get_full_name() << ": ours stays off. The speed on the bus is that device's." << std::endl;
+		otherTecuFound = true;
+	}
+	else if (tcCF && settings->is_tecu_enabled())
 	{ // Only create TECU if TC was created and ECU is enabled
 		log("Init") << "Creating Tractor ECU control function..." << std::endl;
 		tecuCF = isobus::CANNetworkManager::CANNetwork.create_internal_control_function(tecuNAME, 0, isobus::preferred_addresses::IndustryGroup2::TractorECU);
@@ -1212,6 +1235,12 @@ bool Application::update()
 	{
 		send_hardware_message("TECU failed to claim address " + std::to_string(static_cast<int>(isobus::preferred_addresses::IndustryGroup2::TractorECU)), 10, HW_MSG_ALERT);
 		tecuAddressClaimFailed = false;
+	}
+
+	if (otherTecuFound)
+	{
+		send_hardware_message("TECU off: the bus already has one", 10, HW_MSG_INFO);
+		otherTecuFound = false;
 	}
 
 	// When no clients with sections, send 0 sections as heartbeat so AOG knows TC is alive

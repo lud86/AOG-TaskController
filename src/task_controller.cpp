@@ -787,6 +787,15 @@ void MyTCServer::on_process_data_for_stale_check(const isobus::CANMessage &messa
 		return;
 	}
 
+	// A terminal's own functions are no implement: going quiet for them would only drop the real ones
+	const auto function = message.get_source_control_function()->get_NAME().get_function_code();
+	if ((static_cast<std::uint8_t>(isobus::NAME::Function::TractorECU) == function) ||
+	    (static_cast<std::uint8_t>(isobus::NAME::Function::VirtualTerminal) == function) ||
+	    (static_cast<std::uint8_t>(isobus::NAME::Function::TaskController) == function))
+	{
+		return;
+	}
+
 	// A client sends these only once it considers itself connected
 	const auto command = static_cast<ProcessDataCommands>(message.get_data()[0] & 0x0F);
 	if ((ProcessDataCommands::ClientTask == command) ||

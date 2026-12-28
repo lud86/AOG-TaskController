@@ -666,6 +666,36 @@ TEST_P(VirtualImplement, FieldOpenAndCloseKeepTheMeasurements)
 }
 
 // The stack client never re-uploads after a server-side timeout, so the hooks are called the way the stack server would.
+// Müller's console has a Tractor ECU that sends us Process Data: it is no implement to be reconnected.
+TEST_F(ImplementOnBus, ATerminalsOwnFunctionsAreNoStaleClients)
+{
+	auto &network = isobus::CANNetworkManager::CANNetwork;
+	tc->start_stale_client_detection();
+	const auto sends_value = [&](isobus::NAME::Function function, std::uint32_t identity, std::uint8_t address) {
+		isobus::NAME name(0);
+		name.set_arbitrary_address_capable(true);
+		name.set_industry_group(2);
+		name.set_function_code(static_cast<std::uint8_t>(function));
+		name.set_identity_number(identity);
+		const auto cf = network.create_internal_control_function(name, 1, address);
+		EXPECT_TRUE(wait_for_addresses(cf, clientCF));
+		tc->take_stale_client_candidates();
+		const std::array<std::uint8_t, 8> value{ 0x03, 0, 0x8D, 0, 0, 0, 0, 0 };
+		network.send_can_message(0xCB00, value.data(), value.size(), cf, partner);
+		for (int i = 0; i < 100; i++)
+		{
+			isobus::CANHardwareInterface::update();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		const auto found = tc->take_stale_client_candidates().size();
+		network.deactivate_control_function(cf);
+		return found;
+	};
+	EXPECT_EQ(0u, sends_value(isobus::NAME::Function::TractorECU, 11, 0x90));
+	EXPECT_EQ(0u, sends_value(isobus::NAME::Function::VirtualTerminal, 12, 0x91));
+	EXPECT_EQ(1u, sends_value(isobus::NAME::Function::RateControl, 13, 0x92)) << "an implement still is one";
+}
+
 // The stale pool has one more section: the parser keeps the first object with a given ID, so a
 // leftover chunk would show up as that extra section.
 TEST_P(VirtualImplement, ReuploadAfterTimeoutDropsTheStalePool)

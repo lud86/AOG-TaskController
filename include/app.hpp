@@ -90,6 +90,8 @@ private:
 
 	bool setup_can_hardware();
 	bool setup_control_functions();
+	/// @brief The tractor's (or a terminal's) Tractor ECU on the bus, or the device at its address; null without one
+	static std::shared_ptr<isobus::ControlFunction> find_other_tecu();
 	void setup_task_controller_server();
 	void setup_tecu_interfaces();
 	void setup_udp_connections();
@@ -282,6 +284,7 @@ private:
 	std::uint32_t lastVtStatusUpdateMs = 0;
 	bool tcAddressConflictActive = false;
 	bool tecuAddressClaimFailed = false;
+	bool otherTecuFound = false; ///< Ours was not started; cleared once the banner went out
 	bool tecuClaimFailed = false; ///< Stays set for the VT; tecuAddressClaimFailed is cleared once the banner went out
 	std::map<std::uint64_t, ImplementSnapshot> implementSnapshots;
 	std::uint16_t vtDataMask = 0; ///< The data mask to show when no alarm is up
