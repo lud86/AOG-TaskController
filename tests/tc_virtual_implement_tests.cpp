@@ -682,10 +682,9 @@ TEST_F(ImplementOnBus, ATerminalsOwnFunctionsAreNoStaleClients)
 		tc->take_stale_client_candidates();
 		const std::array<std::uint8_t, 8> value{ 0x03, 0, 0x8D, 0, 0, 0, 0, 0 };
 		network.send_can_message(0xCB00, value.data(), value.size(), cf, partner);
-		for (int i = 0; i < 100; i++)
+		for (int i = 0; i < 100; i++) // on the test's own clock, past the 250 ms of silence after an address claim
 		{
-			isobus::CANHardwareInterface::update();
-			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			step();
 		}
 		const auto found = tc->take_stale_client_candidates().size();
 		network.deactivate_control_function(cf);
