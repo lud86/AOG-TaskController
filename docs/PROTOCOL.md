@@ -207,6 +207,16 @@ AOG sends this when the guidance state changes and at least once per second, als
 
 **Track-number offset:** the TC adds `+1` to all three track numbers (current/left/right) before announcing them. ISO TRACK (AEF Guideline 053) numbers the reference line's own pass as track 0, right positive. When AOG saves a line it shifts it half a working width toward the chosen reference side (default right), and `howManyPathsAway` puts pass n's centre at (n + 0.5) × width from the saved line, so the pass driven to record the line is AOG pass -1. With a line saved on the left reference side the driven pass is AOG pass 0 and the offset is one track off; AOG doesn't store the side, so the TC can't correct for it. See `GuidanceTrackProvider::parse()` (`AOG_TRACK_NUMBER_OFFSET`).
 
+#### `0xE1` — Associated tank
+
+Sent by AOG (source `0x7F`) when its tool has an associated ISOBUS tank, e.g. liquid fertiliser that flows through the row units of a planter: with each `0xE5` while a field is open, else twice a second.
+
+| Byte | Field | Notes |
+|---|---|---|
+| 0 | State | bit 0: the tool has such a tank; bit 1: its section must be on |
+
+While this message arrives, the implement with exactly one section follows bit 1 instead of AOG's section 1, and is reported with `0xE1` instead of `0xF0`, so AOG only knows the planter as its implement. The usual timeout of the section demand (`0xE5`, 2 s) applies to it as well. Without `0xE1` for 5 s every implement follows AOG's sections again.
+
 #### `0xF4` — Rate channel info
 
 Sent by RateController (source `0x70`) for each rate channel while any of its products is an ISOBUS product (whatever VR is, so a channel keeps its elements and its actuals with VR off): on a change and every 2 s. When its last ISOBUS product stops, every channel is sent once with DDI 0.
@@ -257,6 +267,7 @@ All PGNs sent **by the TC to AgIO/AgValonia** use source `0x80`.
 |---|---|---|---|---|
 | `0xDD` (221) | Hardware message | 2 + T | On event | `[duration, colour, text0, text1, ...]` — `T` = UTF-8 text bytes |
 | `0xF0` (240) | Section heartbeat / state | 2 + ⌈N/8⌉ | 100 ms | `[mode, num_sections, byte0, byte1, ...]` |
+| `0xE1` (225) | Associated tank state | 1 | 100 ms, while AOG sends `0xE1` | bit 0: a tank (an implement with one section) is connected; bit 1: it is in automatic; bit 2: its section is on |
 | `0xF5` (245) | Rate channel actuals, to RateController | 35 + n | 1 s per channel | See "Rate channel actuals" below. Sent to RateController's address, not broadcast |
 | `0xF6` (246) | Implement list, to RateController | 4, or 24 + text | On change and every 2 s | One message per rate element. See "Implement list" below. Sent to RateController's address, not broadcast |
 

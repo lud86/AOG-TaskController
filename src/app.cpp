@@ -794,6 +794,15 @@ void Application::setup_udp_connections()
 				on_aog_field_opened("started sending section states (PGN 229)");
 			}
 		}
+		else if (pgn == 0xE1 && !data.empty()) // 225 - Associated tank: [bit 0 = there is one, bit 1 = open]
+		{
+			lastAogPacketMs = isobus::SystemTiming::get_timestamp_ms();
+			// The developer mode page switches every implement itself
+			if ((data[0] & 0x01) && !developerMode.is_on())
+			{
+				tcServer->update_associated_section(0 != (data[0] & 0x02));
+			}
+		}
 		else if (pgn == 0xF1 && !data.empty()) // 241 - Section Control
 		{
 			lastAogPacketMs = isobus::SystemTiming::get_timestamp_ms();
@@ -1247,6 +1256,7 @@ bool Application::update()
 	if (isobus::SystemTiming::time_expired_ms(lastHeartbeatTransmit, 100))
 	{
 		bool anyClientWithSections = false;
+		std::uint8_t associatedState = 0;
 		// While quiet the implements are reconnecting and their reports are discarded: report no sections,
 		// so AOG maps coverage on its own instead of from the last known states
 		const bool tcQuietNow = is_tc_quiet();
@@ -1260,6 +1270,12 @@ bool Application::update()
 
 			if (state.get_number_of_sections() == 0)
 			{
+				continue;
+			}
+			if (tcServer->is_associated_client(state))
+			{
+				// Not an implement of AOG's own: AOG would take its section for the first row
+				associatedState = static_cast<std::uint8_t>(0x01 | (state.is_section_control_enabled() ? 0x02 : 0) | (state.get_section_actual_state(0) == SectionState::ON ? 0x04 : 0));
 				continue;
 			}
 
@@ -1281,6 +1297,12 @@ bool Application::update()
 				data.push_back(byte);
 			}
 			udpConnections->send(0x80, 0xF0, data);
+		}
+
+		if (tcServer->is_associated_active())
+		{
+			std::vector<std::uint8_t> associatedData = { associatedState };
+			udpConnections->send(0x80, 0xE1, associatedData);
 		}
 
 		if (settings->is_aog_heartbeat_enabled() && !anyClientWithSections)
@@ -1859,7 +1881,8 @@ void Application::check_section_demand()
 		                                                 format_hex_address(client.first->get_address()),
 		                                                 state.is_section_control_enabled(),
 		                                                 actual,
-		                                                 nowMs);
+		                                                 nowMs,
+		                                                 tcServer->is_associated_client(state) ? std::optional<bool>(tcServer->section_demand_for(state)[0]) : std::nullopt);
 		if (SectionDemand::Warning::Cleared == warning)
 		{
 			events.resolve("wwd");

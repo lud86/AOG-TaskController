@@ -6,6 +6,7 @@ on:
       - main
       - develop
       - officiel/isobridge-tc
+      - 'essai/**'
   pull_request:
     types: [opened, synchronize, reopened]
 
@@ -38,7 +39,7 @@ jobs:
           path: build/_CPack_Packages/win64/NSIS/*.exe
       # Each push on Ludovic's branch is a release of its own; the tag has no "v", which release.yml keeps for develop
       - name: Release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/officiel/isobridge-tc'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/officiel/isobridge-tc' || startsWith(github.ref, 'refs/heads/essai/'))
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,7 +48,10 @@ jobs:
           installer=$(ls build/_CPack_Packages/win64/NSIS/*.exe)
           tag=$(basename "$installer" | sed -E 's/^AOG-TaskController-(.*)-win64\.exe$/\1/')
           [[ "$tag" == *-isobridge-* ]]
-          gh release create "$tag" "$installer" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "AOG-TaskController $tag" --notes "Task Controller pour AgOpenGPS-ISOBridge. Fermer AgIO et le Task Controller, puis lancer l'installateur."
+          # A trial branch is a pre-release, never the latest
+          kind=--latest; title="AOG-TaskController $tag"
+          if [[ "$GITHUB_REF" == refs/heads/essai/* ]]; then kind=--prerelease; title="ESSAI $title"; fi
+          gh release create "$tag" "$installer" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" $kind --title "$title" --notes "Task Controller pour AgOpenGPS-ISOBridge. Fermer AgIO et le Task Controller, puis lancer l'installateur."
 
   linux_build:
     name: Linux Build (${{ matrix.arch }})

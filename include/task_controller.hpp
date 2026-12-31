@@ -499,6 +499,15 @@ public:
 	void update_section_states(std::vector<bool> &sectionStates);
 	void update_section_control_enabled(bool enabled);
 
+	/// @brief The tank that feeds the rows of AOG's tool (PGN 0xE1): the implement with one section gets this state
+	/// instead of AOG's section 1. Without news for ASSOCIATED_TIMEOUT_MS every implement follows AOG's sections again.
+	void update_associated_section(bool on);
+	/// @brief Whether this client is that tank. AOG hears of it with 0xE1, not as an implement of its own (0xF0).
+	bool is_associated_client(const ClientState &state) const;
+	bool is_associated_active() const;
+	/// @brief What AOG asks of the client's sections.
+	std::vector<bool> section_demand_for(const ClientState &state) const;
+
 	/// @brief Commands every section off on every client in automatic. Clients in manual are left alone.
 	/// @details AOG's next section demand turns sections on again.
 	void turn_all_sections_off();
@@ -769,8 +778,8 @@ private:
 	void apply_track_control_state(std::shared_ptr<isobus::ControlFunction> client, ClientState &state, bool enabled);
 	/// @brief Whether AOG's last section demand is newer than SECTION_DEMAND_TIMEOUT_MS. Caller must hold clientsMutex.
 	bool is_section_demand_current() const;
-	/// @brief Sends the sections that differ from demand (missing entries count as off). Caller must hold clientsMutex.
-	void send_changed_setpoints(const std::vector<bool> &demand);
+	/// @brief Sends the sections that differ from demand (missing entries count as off); the associated tank has its own. Caller must hold clientsMutex.
+	void send_changed_setpoints(const std::vector<bool> &sectionDemand);
 	bool is_ddi_settable(std::shared_ptr<isobus::ControlFunction> client, std::uint16_t ddi);
 
 	std::map<std::shared_ptr<isobus::ControlFunction>, ClientState> clients;
@@ -791,6 +800,9 @@ private:
 
 	static constexpr std::uint32_t SECTION_DEMAND_TIMEOUT_MS = 2000; ///< AOG sends PGN 229 every frame while a field is open
 	std::vector<bool> aogSectionDemand; ///< Last section states from AOG (PGN 229). Guarded by clientsMutex
+	static constexpr std::uint32_t ASSOCIATED_TIMEOUT_MS = 5000; ///< AOG sends PGN 0xE1 with its sections, and twice a second without a field
+	bool associatedOn = false; ///< Guarded by clientsMutex
+	std::uint32_t lastAssociatedMs = 0; ///< 0 = never. Guarded by clientsMutex
 	std::uint32_t lastSectionDemandMs = 0; ///< When AOG's section demand was last received, 0 = never. Guarded by clientsMutex
 	std::array<RateChannel, MAX_RATE_CHANNELS> rateChannels; ///< Rate setpoints from RateController, index = channel - 1. Guarded by clientsMutex
 	std::vector<std::string> pendingRateMessages; ///< Element-to-channel changes for AOG's hardware message. Guarded by clientsMutex

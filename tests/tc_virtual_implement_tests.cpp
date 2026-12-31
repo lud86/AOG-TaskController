@@ -631,6 +631,83 @@ TEST_P(VirtualImplement, SectionControlFollowsAutoModeAndDemand)
 	EXPECT_EQ(std::set<Command>{}, take_commands()) << "demand while manual";
 }
 
+// A tank with one section that feeds the rows of AOG's tool: it follows PGN 0xE1, not AOG's first row.
+TEST_F(ImplementOnBus, AssociatedTankFollowsItsOwnState)
+{
+	const PoolCase tank{ .name = "tank", .sections = 1, .boomSettable = { 160, 290 } };
+	connect(build_pool(tank, clientNAME), tank.sections);
+	const std::set<Command> on = { { 1, 290, 0xFFFFFFFD } }, off = { { 1, 290, 0xFFFFFFFC } };
+	std::vector<bool> firstRow(64), otherRow(64), none(64);
+	firstRow[0] = true;
+	otherRow[5] = true;
+	const auto tankIs = [this]() { return tc->is_associated_client(tc->get_clients().begin()->second); };
+
+	tc->update_section_control_enabled(true);
+	pump(500);
+	take_commands();
+
+	tc->update_section_states(firstRow);
+	pump(500);
+	EXPECT_EQ(on, take_commands()) << "without 0xE1: section 1, as before";
+	EXPECT_FALSE(tankIs());
+
+	tc->update_associated_section(false);
+	pump(500);
+	EXPECT_EQ(off, take_commands()) << "its own state: off, whatever row 1 does";
+	EXPECT_TRUE(tankIs());
+
+	tc->update_section_states(otherRow);
+	tc->update_associated_section(true);
+	pump(500);
+	EXPECT_EQ(on, take_commands()) << "on for another row";
+
+	tc->update_section_states(firstRow);
+	tc->update_associated_section(true);
+	pump(500);
+	EXPECT_EQ(std::set<Command>{}, take_commands()) << "nothing changed for it";
+
+	// Manual and back: its own state again, not row 1's
+	tc->update_section_states(none);
+	tc->update_section_control_enabled(false);
+	pump(500);
+	take_commands();
+	tc->update_section_states(none);
+	tc->update_associated_section(true);
+	tc->update_section_control_enabled(true);
+	pump(500);
+	EXPECT_EQ((std::set<Command>{ { 1, 160, 1 }, { 1, 290, 0xFFFFFFFD } }), take_commands()) << "automatic again";
+
+	// The field closes: off
+	tc->turn_all_sections_off();
+	pump(500);
+	EXPECT_EQ(off, take_commands()) << "all off";
+
+	// AOG no longer has a tank: section 1 again after the timeout
+	pump(5500);
+	EXPECT_FALSE(tankIs());
+	tc->update_section_states(firstRow);
+	pump(500);
+	EXPECT_EQ(on, take_commands()) << "section 1 again";
+}
+
+// The planter beside it isn't touched by the tank's state.
+TEST_F(ImplementOnBus, AssociatedTankLeavesThePlanterToAogsSections)
+{
+	const PoolCase planter{ .name = "planter", .sections = 4, .boomSettable = { 160, 290 } };
+	connect(build_pool(planter, clientNAME), planter.sections);
+	std::vector<bool> rows(64);
+	rows[1] = true;
+	tc->update_associated_section(true);
+	tc->update_section_control_enabled(true);
+	pump(500);
+	take_commands();
+	EXPECT_FALSE(tc->is_associated_client(tc->get_clients().begin()->second));
+	tc->update_section_states(rows);
+	tc->update_associated_section(false);
+	pump(500);
+	EXPECT_EQ((std::set<Command>{ { 1, 290, 0xFFFFFF04 } }), take_commands());
+}
+
 TEST_P(VirtualImplement, ImplementReportingManualStopsCommands)
 {
 	const auto &c = GetParam();

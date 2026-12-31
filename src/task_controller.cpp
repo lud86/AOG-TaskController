@@ -1790,6 +1790,44 @@ void MyTCServer::update_section_states(std::vector<bool> &sectionStates)
 	send_changed_setpoints(sectionStates);
 }
 
+void MyTCServer::update_associated_section(bool on)
+{
+	std::lock_guard<std::recursive_mutex> lock(clientsMutex);
+	const bool wasActive = is_associated_active();
+	const bool changed = (on != associatedOn) || !wasActive;
+	associatedOn = on;
+	lastAssociatedMs = isobus::SystemTiming::get_timestamp_ms();
+	if (0 == lastAssociatedMs)
+	{
+		lastAssociatedMs = 1; // 0 means "never"
+	}
+	if (!wasActive)
+	{
+		log("TC") << "AOG has an associated tank: the implement with one section follows it" << std::endl;
+	}
+	if (changed && is_section_demand_current())
+	{
+		send_changed_setpoints(aogSectionDemand);
+	}
+}
+
+bool MyTCServer::is_associated_active() const
+{
+	std::lock_guard<std::recursive_mutex> lock(clientsMutex);
+	return (0 != lastAssociatedMs) && !isobus::SystemTiming::time_expired_ms(lastAssociatedMs, ASSOCIATED_TIMEOUT_MS);
+}
+
+bool MyTCServer::is_associated_client(const ClientState &state) const
+{
+	return (1 == state.get_number_of_sections()) && is_associated_active();
+}
+
+std::vector<bool> MyTCServer::section_demand_for(const ClientState &state) const
+{
+	std::lock_guard<std::recursive_mutex> lock(clientsMutex);
+	return is_associated_client(state) ? std::vector<bool>{ associatedOn } : aogSectionDemand;
+}
+
 void MyTCServer::set_quiet(bool isQuiet)
 {
 	std::lock_guard<std::recursive_mutex> lock(clientsMutex);
@@ -1866,9 +1904,10 @@ void MyTCServer::apply_section_control_state(std::shared_ptr<isobus::ControlFunc
 		// the implement and it would keep running on its own state. A demand older than
 		// SECTION_DEMAND_TIMEOUT_MS (no field open) counts as all off.
 		const bool demandCurrent = is_section_demand_current();
+		const std::vector<bool> demand = section_demand_for(state);
 		for (std::uint8_t i = 0; i < state.get_number_of_sections(); i++)
 		{
-			const bool on = demandCurrent && (i < aogSectionDemand.size()) && aogSectionDemand[i];
+			const bool on = demandCurrent && (i < demand.size()) && demand[i];
 			state.set_section_setpoint_state(i, on ? SectionState::ON : SectionState::OFF);
 		}
 		send_all_section_setpoint_states(client);
@@ -1880,7 +1919,7 @@ bool MyTCServer::is_section_demand_current() const
 	return (0 != lastSectionDemandMs) && !isobus::SystemTiming::time_expired_ms(lastSectionDemandMs, SECTION_DEMAND_TIMEOUT_MS);
 }
 
-void MyTCServer::send_changed_setpoints(const std::vector<bool> &demand)
+void MyTCServer::send_changed_setpoints(const std::vector<bool> &sectionDemand)
 {
 	if (quiet)
 	{
@@ -1900,6 +1939,7 @@ void MyTCServer::send_changed_setpoints(const std::vector<bool> &demand)
 			continue;
 		}
 
+		const std::vector<bool> demand = is_associated_client(state) ? std::vector<bool>{ associatedOn } : sectionDemand;
 		bool requiresUpdate = false;
 		for (std::uint8_t i = 0; i < state.get_number_of_sections(); i++)
 		{
