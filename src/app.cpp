@@ -1001,12 +1001,13 @@ void Application::enter_developer_mode()
 	tcServer->set_totals_active_without_task(true);
 	barSections = 0xFF;
 	// The check is paused while on, so a warning from before would stay; after leaving it starts again
-	events.resolve("wwd");
 	events.resolve("unrecorded");
 	sectionDemand.forget_unrecorded();
 	for (const auto &client : tcServer->get_clients())
 	{
-		sectionDemand.forget(client.first->get_NAME().get_full_name());
+		const std::uint64_t name = client.first->get_NAME().get_full_name();
+		events.resolve(implement_event_key("wwd", name));
+		sectionDemand.forget(name);
 	}
 	log("TC") << "Developer mode on: AgOpenGPS sections and speed are ignored until it is turned off" << std::endl;
 	add_event({ "", "Developer mode on", "AgOpenGPS sections and speed are ignored", UiColour::Amber });
@@ -1087,7 +1088,7 @@ bool Application::update()
 
 	if (is_tc_quiet())
 	{
-		// Not calling update() also holds the stack's own TC Status; messages wait in its queue
+		// Not calling update() holds the TC Status, which only the stack sends; messages wait in its queue
 		lastTcServerUpdateCallMs = 0;
 		tcServer->discard_queued_messages();
 		tcServer->clear_stale_clients();
@@ -1193,11 +1194,6 @@ bool Application::update()
 	static std::uint32_t lastImplementScanMs = 0;
 	if (isobus::SystemTiming::time_expired_ms(lastImplementScanMs, 1000))
 	{
-		const auto implementKey = [](std::uint64_t name) {
-			std::ostringstream key;
-			key << "impl:" << std::hex << std::setfill('0') << std::setw(16) << name;
-			return key.str();
-		};
 		std::map<std::uint64_t, ImplementSnapshot> currentImplementSnapshots;
 		for (auto &client : tcServer->get_clients())
 		{
@@ -1216,7 +1212,7 @@ bool Application::update()
 		{
 			if (implementSnapshots.find(name) == implementSnapshots.end())
 			{
-				events.resolve(implementKey(name));
+				events.resolve(implement_event_key("lost", name));
 				add_event({ "", implement.displayName + " connected", std::string(device_class_name(implement.deviceClass)) + " · address " + std::to_string(implement.address) + " · " + std::to_string(implement.sections) + " sections", UiColour::Green });
 				if (implement.sections > 64)
 				{
@@ -1240,8 +1236,8 @@ bool Application::update()
 			if (currentImplementSnapshots.find(name) == currentImplementSnapshots.end())
 			{
 				send_hardware_message("Implement lost: " + implement.displayName, 10, HW_MSG_ALERT);
-				add_event({ "", implement.displayName + " lost", "It stopped answering", UiColour::Red, implementKey(name), true });
-				events.resolve("wwd");
+				add_event({ "", implement.displayName + " lost", "It stopped answering", UiColour::Red, implement_event_key("lost", name), true });
+				events.resolve(implement_event_key("wwd", name));
 				sectionDemand.forget(name);
 			}
 		}
@@ -1322,7 +1318,7 @@ bool Application::update()
 			udpConnections->send(0x80, 0xF0, heartbeatData);
 		}
 
-		lastHeartbeatTransmit = isobus::SystemTiming::get_timestamp_ms();
+		lastHeartbeatTransmit = isobus::SystemTiming::get_next_period_start_ms(lastHeartbeatTransmit, 100);
 	}
 
 	if (isobus::SystemTiming::time_expired_ms(lastJ1939SpeedTransmit, 100) && tecuCF && tecuCF->get_address_valid())
@@ -1340,36 +1336,7 @@ bool Application::update()
 		};
 		if (isobus::CANNetworkManager::CANNetwork.send_can_message(0xFEE8, j1939_speed_data.data(), j1939_speed_data.size(), tecuCF))
 		{
-			lastJ1939SpeedTransmit = isobus::SystemTiming::get_timestamp_ms();
-		}
-	}
-
-	{
-		static std::uint32_t lastLateWarningMs = 0;
-		if ((0 != lastTCStatusTransmit) && tcCF && tcCF->get_address_valid() &&
-		    isobus::SystemTiming::time_expired_ms(lastTCStatusTransmit, 2500) &&
-		    isobus::SystemTiming::time_expired_ms(lastLateWarningMs, 2500))
-		{
-			// The 2000ms trigger below already fired late — Application::update() (or something
-			// ahead of it in that call chain) wasn't reached often enough to catch it on time.
-			// Re-warn at most every 2.5s while this persists, rather than once per ~1ms tick.
-			log("Timing") << "TC Status transmit is late by "
-			              << (isobus::SystemTiming::get_timestamp_ms() - lastTCStatusTransmit - 2000) << " ms" << std::endl;
-			lastLateWarningMs = isobus::SystemTiming::get_timestamp_ms();
-		}
-	}
-	if (is_tc_quiet())
-	{
-		lastTCStatusTransmit = 0; // Send right away when the quiet period ends, without a "late" warning
-	}
-	else if (isobus::SystemTiming::time_expired_ms(lastTCStatusTransmit, 2000) && tcCF && tcCF->get_address_valid())
-	{
-		static bool firstStatusSent = false;
-		send_task_controller_status_message();
-		if (!firstStatusSent)
-		{
-			log("TC Status") << "First TC Status message sent (PGN 0xCB00)" << std::endl;
-			firstStatusSent = true;
+			lastJ1939SpeedTransmit = isobus::SystemTiming::get_next_period_start_ms(lastJ1939SpeedTransmit, 100);
 		}
 	}
 
@@ -1390,7 +1357,7 @@ bool Application::update()
 			quality = gnssQualityFresh ? gnssFixQuality : 0;
 		}
 		tcServer->send_gnss_quality(quality);
-		lastGnssSendMs = isobus::SystemTiming::get_timestamp_ms();
+		lastGnssSendMs = isobus::SystemTiming::get_next_period_start_ms(lastGnssSendMs, 250);
 	}
 
 	// Send guidance track data (DDI 507-511, 513) to implements every 250 ms
@@ -1411,7 +1378,7 @@ bool Application::update()
 		{
 			tcServer->send_guidance_track_data(scoped_track_context(), lineDeviationMm);
 		}
-		lastTrackSendMs = isobus::SystemTiming::get_timestamp_ms();
+		lastTrackSendMs = isobus::SystemTiming::get_next_period_start_ms(lastTrackSendMs, 250);
 	}
 
 	// NMEA2000 XTE every second, from the first deviation AOG sent. It goes on without a line or without AOG,
@@ -1424,7 +1391,7 @@ bool Application::update()
 		if (isobus::CANNetworkManager::CANNetwork.send_can_message(0x1F903, xteData.data(), xteData.size(), tcCF))
 		{
 			xteSid = xteData[0];
-			lastXteTransmit = isobus::SystemTiming::get_timestamp_ms();
+			lastXteTransmit = isobus::SystemTiming::get_next_period_start_ms(lastXteTransmit, 1000);
 		}
 	}
 
@@ -1614,7 +1581,7 @@ void Application::send_rate_actuals()
 	}
 	if (rateControllerEndpoint && isobus::SystemTiming::time_expired_ms(lastRateActualsMs, 1000))
 	{
-		lastRateActualsMs = isobus::SystemTiming::get_timestamp_ms();
+		lastRateActualsMs = isobus::SystemTiming::get_next_period_start_ms(lastRateActualsMs, 1000);
 		for (const auto &actuals : tcServer->get_rate_channel_actuals())
 		{
 			std::vector<std::uint8_t> payload = {
@@ -1858,7 +1825,8 @@ void Application::recover_stale_clients(const std::vector<std::shared_ptr<isobus
 			case TcQuietPeriod::Recovery::Wait:
 				break;
 			case TcQuietPeriod::Recovery::GiveUp:
-				send_hardware_message("Implement not reconnecting: power-cycle it", 20, HW_MSG_ALERT);
+				// Not connected, so no DDOP is loaded to take its name from
+				send_hardware_message("Power-cycle " + std::string(device_class_name(client->get_NAME().get_device_class())) + " (address " + std::to_string(client->get_address()) + "): won't reconnect", 20, HW_MSG_ALERT);
 				break;
 			case TcQuietPeriod::Recovery::Start:
 				send_hardware_message("Reconnecting implement", 5, HW_MSG_INFO);
@@ -1893,8 +1861,10 @@ void Application::check_section_demand()
 	}
 	bool workingNow = false;
 	bool demandWarned = false;
-	for (const auto &client : tcServer->get_clients())
+	std::string warnedNames;
+	for (auto &client : tcServer->get_clients())
 	{
+		const std::uint64_t name = client.first->get_NAME().get_full_name();
 		auto &state = client.second;
 		std::vector<bool> actual;
 		for (std::uint8_t i = 0; i < state.get_number_of_sections(); i++)
@@ -1902,7 +1872,7 @@ void Application::check_section_demand()
 			actual.push_back(SectionState::ON == state.get_section_actual_state(i));
 		}
 		workingNow = workingNow || (actual.end() != std::find(actual.begin(), actual.end(), true));
-		const auto warning = sectionDemand.check_working(client.first->get_NAME().get_full_name(),
+		const auto warning = sectionDemand.check_working(name,
 		                                                 format_hex_address(client.first->get_address()),
 		                                                 state.is_section_control_enabled(),
 		                                                 actual,
@@ -1910,18 +1880,21 @@ void Application::check_section_demand()
 		                                                 tcServer->is_associated_client(state) ? std::optional<bool>(tcServer->section_demand_for(state)[0]) : std::nullopt);
 		if (SectionDemand::Warning::Cleared == warning)
 		{
-			events.resolve("wwd");
+			events.resolve(implement_event_key("wwd", name));
 		}
 		else if (SectionDemand::Warning::Raised == warning)
 		{
 			const bool arriving = sectionDemand.is_arriving();
-			add_event({ "", "Working, no sections asked", arriving ? "Is section Auto on in AgOpenGPS?" : "Is a field open in AgOpenGPS?", UiColour::Red, "wwd", true });
-			send_hardware_message(arriving ? "Implement working, AOG sections off: turn on section Auto"
-			                               : "Implement working but no field is open in AOG",
-			                      20,
-			                      HW_MSG_ALERT);
+			const std::string implementName = derive_implement_details(state).displayName;
+			add_event({ "", "Working, no sections asked", (arriving ? "Section Auto on in AOG? " : "Field open in AOG? ") + implementName, UiColour::Red, implement_event_key("wwd", name), true });
+			warnedNames += (warnedNames.empty() ? "" : ", ") + implementName;
 		}
-		demandWarned = demandWarned || sectionDemand.is_warned(client.first->get_NAME().get_full_name());
+		demandWarned = demandWarned || sectionDemand.is_warned(name);
+	}
+	if (!warnedNames.empty())
+	{
+		// One banner, as a second would replace the first. The names go last: it is cut at 60 bytes
+		send_hardware_message((sectionDemand.is_arriving() ? "Working, check AOG section Auto: " : "No field open in AOG, working: ") + warnedNames, 20, HW_MSG_ALERT);
 	}
 
 	const auto shown = tcServer->shown_task();
@@ -2007,36 +1980,6 @@ void Application::check_office_import()
 		log("Tasks") << "Found a TASKDATA folder to import" << std::endl;
 		add_event({ "", "Office file ready", "Press Import on the Task page", UiColour::Grey });
 	}
-}
-
-void Application::send_task_controller_status_message()
-{
-	// ISO 11783-10 B.8.1: broadcast every 2 s; bits 2-4 and 8 stay 0 because this TC never reports busy or out of memory.
-	std::uint8_t statusByte = 0x00;
-	if (tcServer && tcServer->get_task_totals_active())
-	{
-		statusByte |= 0x01; // Bit 1: Task totals active
-	}
-
-	std::array<std::uint8_t, 8> tcStatusData = {
-		0xFE, // Byte 1: Command 0x0E + Element nibble 0xF
-		0xFF, // Byte 2: Element number MSB (not available)
-		0xFF, // Byte 3: DDI LSB (not available)
-		0xFF, // Byte 4: DDI MSB (not available)
-		statusByte, // Byte 5: TC Status
-		0x00, // Byte 6: Client SA for B.6 command (not applicable)
-		0x00, // Byte 7: B.6 command being executed (not applicable)
-		0xFF // Byte 8: Reserved
-	};
-
-	const auto transmitAttemptTimestamp = isobus::SystemTiming::get_timestamp_ms();
-	if (!isobus::CANNetworkManager::CANNetwork.send_can_message(0xCB00, tcStatusData.data(), tcStatusData.size(), tcCF))
-	{
-		log("TC Status") << "Failed to send TC Status message!" << std::endl;
-	}
-
-	// Updated on every attempt, so a failed send still waits the full 2 s.
-	lastTCStatusTransmit = transmitAttemptTimestamp;
 }
 
 void Application::stop()
