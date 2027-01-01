@@ -12,6 +12,7 @@
 #include <atomic>
 #include <boost/asio.hpp>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -21,7 +22,7 @@
 #include <vector>
 
 #include "isobus/hardware_integration/can_hardware_plugin.hpp"
-#include "isobus/isobus/isobus_functionalities.hpp"
+#include "isobus/isobus/isobus_diagnostic_protocol.hpp"
 #include "isobus/isobus/isobus_preferred_addresses.hpp"
 #include "isobus/isobus/isobus_speed_distance_messages.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_client.hpp"
@@ -33,6 +34,7 @@
 #include "guidance_track_context.hpp"
 #include "logging_utils.hpp"
 #include "office_import.hpp"
+#include "office_tasks.hpp"
 #include "section_demand.hpp"
 #include "settings.hpp"
 #include "task_controller.hpp"
@@ -52,7 +54,8 @@ class Application
 public:
 	explicit Application(std::shared_ptr<isobus::CANHardwarePlugin> canDriver, bool tcAutoMode = false, std::uint8_t tcFunctionInstance = 0);
 
-	bool initialize();
+	/// @param waitWhileRunning waits that many ms, returns false when the app has to stop
+	bool initialize(const std::function<bool(std::uint32_t)> &waitWhileRunning);
 	bool update();
 	void stop();
 
@@ -71,8 +74,6 @@ private:
 		std::uint8_t address = 0;
 	};
 
-	void send_task_controller_status_message();
-
 	/// @brief Keeps the TC off the bus (no TC Status, no TC server update) for TcQuietPeriod::DURATION_MS
 	/// @param reason Logged, so the log shows why clients are about to reconnect
 	void start_tc_quiet_period(const std::string &reason);
@@ -85,10 +86,14 @@ private:
 	void check_section_demand();
 	/// @brief Lists the interrupted task as an active event while there is one. Call every second.
 	void check_interrupted_task();
+	/// @brief Says once per visit that the open field has office tasks. Call every second.
+	void check_office_tasks();
+	/// @returns nothing without a current office file
+	std::vector<office_tasks::Offered> offered_office_tasks(const TaskStore &store) const;
 	/// @brief Looks for a folder to import and adds an event when one appears. Call every second.
 	void check_office_import();
 
-	bool setup_can_hardware();
+	bool setup_can_hardware(const std::function<bool(std::uint32_t)> &waitWhileRunning);
 	bool setup_control_functions();
 	/// @brief The tractor's (or a terminal's) Tractor ECU on the bus, or the device at its address; null without one
 	static std::shared_ptr<isobus::ControlFunction> find_other_tecu();
@@ -115,6 +120,9 @@ private:
 	void toggle_shown_task_finished();
 	/// @brief Takes in the office file from the import folder, unless a field is open; logs how it went and adds an event
 	void import_office_file();
+	/// @brief Moves the visit the task list was about
+	/// @param link nothing: to no office task
+	void pick_office_task(const std::optional<OfficeLink> &link);
 	void try_start_vt_client();
 	void handle_vt_disconnected();
 	void log_vt_capabilities();
@@ -147,6 +155,8 @@ private:
 	void update_vt_rate();
 	/// @brief Sends the texts of the task page, and remembers the task they show
 	void update_vt_task();
+	/// @brief Sends the texts of the task list, and remembers what they show
+	void update_vt_task_list();
 	/// @param clients the snapshot update_vt_pages() took, which implement points into
 	void update_vt_devices(const UiStatus &status, std::map<std::shared_ptr<isobus::ControlFunction>, ClientState> &clients, const ClientState *implement);
 	void update_vt_settings();
@@ -174,8 +184,8 @@ private:
 	std::unique_ptr<isobus::SpeedMessagesInterface> speedMessagesInterface;
 	std::unique_ptr<isobus::NMEA2000MessageInterface> nmea2000MessageInterface;
 	std::unique_ptr<TractorFacilities> tractorFacilities;
-	std::unique_ptr<isobus::ControlFunctionFunctionalities> tecuFunctionalities;
-	std::unique_ptr<isobus::ControlFunctionFunctionalities> tcFunctionalities;
+	std::unique_ptr<isobus::DiagnosticProtocol> tecuDiagnostics;
+	std::unique_ptr<isobus::DiagnosticProtocol> tcDiagnostics;
 	std::shared_ptr<isobus::VirtualTerminalClient> vtClient;
 	std::unique_ptr<VtCommandCache> vtCommands;
 	std::vector<std::uint8_t> vtObjectPool;
@@ -195,7 +205,6 @@ private:
 	std::map<std::uint16_t, std::uint32_t> pendingVtValues; ///< Latest value per config object
 	std::uint8_t nmea2000SequenceIdentifier = 0;
 	std::uint32_t lastJ1939SpeedTransmit = 0;
-	std::uint32_t lastTCStatusTransmit = 0;
 
 	TcQuietPeriod tcQuiet;
 	std::int32_t lastSpeedValue = 0;
@@ -304,10 +313,17 @@ private:
 	RateAssignmentRow ratePressed; ///< The row whose hint the operator asked for, ddi 0 when none
 	std::string rateRefusal; ///< Why the last source change was refused, empty when it wasn't
 	std::uint32_t rateRefusedMs = 0;
-	std::size_t taskPage = 0; ///< The Task page shown, wraps around
+	std::size_t taskPage = 0; ///< The Task page shown
 	std::optional<ShownTask> taskShown; ///< As last sent, so the button acts on the task the operator saw
 	bool taskShownFinished = false;
 	std::string taskShownField; ///< UTF-8
+	std::size_t taskListPage = 0;
+	std::optional<Visit> taskListVisit; ///< The visit the task list was about as last sent, so a press moves the one the operator saw
+	std::vector<OfficeLink> taskListShown; ///< Its rows as last sent
+	std::uint32_t taskListChangedMs = 0; ///< When the visit or a row last changed
+	std::size_t officeTasksToPick = 0; ///< Of the open field, until the operator picks one or "No office task"
+	std::string officeAskedStart; ///< Start of the visit the event asked about: unlike its position, it stays the same when the visit moves
+	std::string officeAnsweredStart; ///< Start of the visit the operator picked for
 	SectionMismatchTracker mismatchTracker;
 	EventList events;
 	bool aogSeen = false;
