@@ -217,7 +217,7 @@ Sent by AOG (source `0x7F`) when its tool has an associated ISOBUS tank, e.g. li
 |---|---|---|
 | 0 | State | bit 0: the tool has such a tank; bit 1: its section must be on |
 
-While this message arrives, the implement with exactly one section follows bit 1 instead of AOG's section 1, and is reported with `0xE1` instead of `0xF0`, so AOG only knows the planter as its implement. The usual timeout of the section demand (`0xE5`, 2 s) applies to it as well. Without `0xE1` for 5 s every implement follows AOG's sections again.
+While this message arrives, the implement with exactly one section follows bit 1 instead of AOG's section 1, and is reported with `0xE1` instead of `0xF0`, so AOG only knows the planter as its implement. The usual timeout of the section demand (`0xE5`, 2 s) applies to it as well. Without `0xE1` for 5 s every implement follows AOG's sections again. AgOpenWeb sends the same message. A TC that doesn't know it never answers with `0xE1`: the sender then tells the operator that the TC is missing or too old.
 
 #### `0xF4` — Rate channel info
 
